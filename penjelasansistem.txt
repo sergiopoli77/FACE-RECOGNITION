@@ -1,0 +1,200 @@
+Jalankan server dev:
+flask --app wsgi:app run --debug
+
+
+
+Penjelasan Sistem Face Dataset, Training, dan Test (Flask + WebRTC + OpenCV)
+
+Ringkasan
+- Aplikasi web berbasis Flask untuk mengumpulkan dataset wajah per kelas, melatih model pengenalan wajah, dan melakukan pengujian secara real-time dari kamera laptop/virtual camera.
+- Capture dilakukan di browser via WebRTC, lalu snapshot dikirim ke server. Server menyimpan gambar per kelas dan (opsional) melakukan crop wajah otomatis dengan OpenCV (Haar Cascade).
+- Training menggunakan LBPH (Local Binary Patterns Histograms) dari OpenCV (opencv-contrib). Model disimpan ke disk dan digunakan untuk prediksi real-time.
+
+Arsitektur Singkat
+- Frontend (Browser)
+  - Studio dua panel: kiri untuk capture dataset, kanan untuk latih dan uji real-time.
+  - WebRTC untuk menangkap video (device selection). Tombol per kelas: Capture sekali, Hold to Record untuk tangkap berkala, dan Upload dari file.
+  - Ajax/Fetch ke endpoint Flask untuk upload, list kelas, train, predict, dan ambil thumbnail.
+- Backend (Flask)
+  - Blueprint `dataset` menangani dashboard, CRUD kelas, upload gambar, listing file, training, dan prediksi.
+  - Service `recognizer.py` untuk training dan prediksi LBPH.
+
+Dependensi Utama
+- Flask
+- opencv-contrib-python-headless (wajib agar modul LBPH tersedia di `cv2.face`)
+- python-dotenv (opsional, memudahkan variabel lingkungan)
+
+Struktur Data & Penyimpanan
+- Root data dikendalikan env `DATA_DIR` (default: `./data`).
+- Dataset per kelas: `DATA_DIR/classes/<nama_kelas>/*.jpg`
+- Model tersimpan di: `DATA_DIR/models/`
+  - `lbph_model.xml` (berisi parameter model)
+  - `labels.json` (peta label: nama_kelas -> id_label, metadata waktu training)
+
+Alur Capture Dataset (Panel Kiri)
+1) Persiapan Kamera
+   - Klik “Mulai Kamera” untuk memberi izin kamera dan menyalakan preview.
+   - Pilih perangkat kamera di dropdown (mendukung virtual camera) bila tersedia.
+2) Tambah/Hapus Kelas
+   - Tambahkan kelas baru lewat form “Nama kelas”.
+   - Hapus kelas lewat tombol “Hapus” pada kartu kelas (menghapus seluruh gambar kelas tersebut).
+3) Pengambilan Gambar
+   - Tombol “Capture”: ambil satu snapshot dari preview dan upload ke server untuk kelas itu.
+   - Tombol “Hold to Record”: tahan tombol untuk mengambil snapshot berulang (default ~4x per detik) sampai tombol dilepas.
+   - Tombol “Upload”: pilih file gambar dari disk untuk ditambahkan ke kelas.
+4) Opsi “Simpan wajah saja”
+   - Jika dicentang, server akan mendeteksi wajah (Haar Cascade) dan menyimpan hanya crop wajah.
+   - Jika tidak ada wajah yang terdeteksi, server fallback menyimpan full frame.
+5) Penyimpanan & Penamaan File
+   - File disimpan sebagai `<kelas>_<timestamp>.jpg` atau `<kelas>_<timestamp>_faceN.jpg` untuk crop.
+6) Preview Hasil
+   - Thumbnail (maks 24 terbaru) terlihat pada kartu kelas. Counter jumlah gambar per kelas diperbarui.
+
+Alur Training (Panel Kanan)
+1) Kapan Melatih
+   - Setelah mengumpulkan contoh yang cukup untuk tiap kelas (disarankan minimal 20–50 gambar/kelas), klik “Train Model”.
+2) Proses Training di Server
+   - Server memuat semua gambar dari `DATA_DIR/classes/*`.
+   - Preprocessing per gambar:
+     - Konversi ke grayscale.
+     - Deteksi wajah (Haar Cascade). Jika ada, ambil wajah pertama; jika tidak ada, gunakan full frame sebagai fallback.
+     - Resize ke 200x200 (interpolasi CUBIC) agar konsisten.
+   - Beri label integer per kelas (label_map nama -> id).
+   - Latih LBPH (`cv2.face.LBPHFaceRecognizer_create()`).
+   - Simpan model `lbph_model.xml` dan `labels.json` ke `DATA_DIR/models/`.
+3) Hasil Training
+   - UI menampilkan ringkasan jumlah kelas dan gambar yang dipakai.
+   - Jika tidak ada gambar yang valid atau belum ada kelas, training akan gagal dengan pesan sesuai.
+
+Pengujian Real-time (Panel Kanan)
+1) Start Test
+   - Klik “Start Test”. Browser akan mengambil snapshot berkala dari preview kamera dan mengirim ke server untuk prediksi.
+2) Prediksi di Server
+   - Server memuat model LBPH terbaru; lakukan preprocessing seperti saat training (gray -> deteksi wajah -> resize -> predict).
+   - Keluaran: label (nama kelas), distance (jarak LBPH), dan threshold.
+3) Interpretasi Hasil
+   - Distance lebih kecil = lebih mirip. Jika distance <= threshold (default 70), hasil dianggap “recognized”.
+   - Threshold dapat disesuaikan (semakin besar = lebih mudah “diakui”, tetapi bisa menambah false positive).
+
+Cara Menjalankan
+1) Siapkan environment (Windows/PowerShell):
+   - `python -m venv .venv`
+   - `.\.venv\Scripts\Activate.ps1`
+   - `pip install -r requirements.txt`
+   - `Copy-Item .env.example .env`
+2) Jalankan server dev:
+   - `flask --app wsgi:app run --debug`
+3) Buka browser ke `http://127.0.0.1:5000/dataset/`
+
+Tips Kualitas Dataset
+- Ambil variasi pose, ekspresi, dan jarak kamera untuk tiap kelas.
+- Gunakan pencahayaan baik dan latar belakang bervariasi agar model lebih robust.
+- Konsisten: aktifkan “Simpan wajah saja” untuk membuat dataset fokus wajah.
+- Kuantitas: target awal 20–50 gambar/kelas; lebih banyak lebih baik.
+
+Troubleshooting
+- Kamera tidak tampil:
+  - Pastikan browser memberi izin kamera, tidak ada aplikasi lain yang mengunci kamera, dan device benar di dropdown.
+- Upload gagal:
+  - Periksa koneksi, ukuran file, dan console log browser untuk error.
+- Train gagal (“No classes found”/“No usable images”):
+  - Tambahkan kelas dan pastikan ada gambar yang valid. Coba aktifkan “Simpan wajah saja”.
+- Prediksi selalu “unknown”:
+  - Tambah data per kelas, kurangi jarak kamera, atau naikkan threshold. Pastikan kondisi pencahayaan mirip dengan dataset.
+- Error `cv2.face` tidak ada:
+  - Pastikan paket yang terpasang adalah `opencv-contrib-python-headless`, bukan `opencv-python-headless`.
+
+Keamanan & Privasi
+- Gambar disimpan lokal di `DATA_DIR`. Hindari menyimpan data sensitif di mesin yang tidak aman.
+- Hapus kelas untuk menghapus seluruh gambar kelas terkait.
+
+Ekstensi yang Disarankan
+- Tambah pengaturan threshold dan interval testing di UI.
+- Tampilkan bounding box wajah pada preview.
+- Gunakan detektor wajah yang lebih kuat (MTCNN/RetinaFace) dan embedding (FaceNet/ArcFace) untuk akurasi lebih tinggi.
+- Augmentasi data saat training (rotasi ringan, kontras, blur) untuk robustnes.
+
+Endpoint Penting (Ringkas)
+- `GET /dataset/` — Halaman studio (dashboard dua panel).
+- `POST /dataset/classes` — Tambah kelas.
+- `POST /dataset/classes/<name>/delete` — Hapus kelas.
+- `POST /dataset/upload` — Upload snapshot base64 ke kelas (opsi faces_only).
+- `GET /dataset/api/classes/details` — Daftar kelas + count + file terbaru.
+- `GET /dataset/files/<name>/<filename>` — Akses gambar tersimpan.
+- `POST /dataset/api/train` — Latih model LBPH dari dataset.
+- `POST /dataset/api/predict` — Prediksi satu snapshot.
+
+Struktur Folder Relevan
+- `app/` — kode Flask
+  - `blueprints/dataset/routes.py` — route upload/list/train/predict
+  - `services/recognizer.py` — training & prediksi LBPH
+  - `templates/dataset/dashboard.html` — UI utama dua panel
+  - `static/js/studio.js` — logika frontend (capture, upload, train, test)
+  - `static/css/style.css` — gaya tampilan
+- `data/`
+  - `classes/<kelas>/*.jpg` — dataset tersimpan
+  - `models/{lbph_model.xml, labels.json}` — model & label map
+
+Catatan Browser/OS
+- Gunakan Chrome/Edge/Firefox terbaru. Pastikan izin kamera disetujui.
+- Virtual camera biasanya didukung bila terdaftar sebagai `videoinput` di sistem.
+
+Lisensi/Legal
+- Pastikan Anda memiliki hak untuk menyimpan dan memproses gambar wajah. Patuhi aturan privasi dan perizinan lokal.
+
+Fitur Multiple Face (Multi‑Wajah)
+- Prediksi real‑time mendukung multi-wajah secara simultan. Sistem mendeteksi semua wajah pada frame kamera, lalu menggambar kotak (bounding box) di atas video untuk setiap wajah.
+- Setiap kotak menampilkan: nama kelas yang dikenali dan persentase confidence. Warna hijau untuk dikenal, merah untuk unknown.
+- Persentase dihitung dari jarak LBPH terhadap threshold. Semakin kecil jarak, semakin tinggi confidence.
+- Catatan: saat training, dari setiap gambar digunakan satu wajah utama (wajah pertama yang terdeteksi) untuk konsistensi. Untuk dataset multi-orang, disarankan satu orang per gambar atau gunakan opsi “Simpan wajah saja” saat capture agar tiap file adalah crop wajah.
+
+Pengaturan Training LBPH — Cara Pakai & Rekomendasi
+Bagian panel kanan “Train & Test” menyediakan parameter yang bisa Anda atur sebelum klik “Train Model”. Berikut penjelasan tiap parameter dan rekomendasi awal (default di kurung):
+
+1) LBPH Radius (1)
+   - Jari‑jari lingkungan piksel untuk menghitung pola LBP.
+   - Nilai lebih besar menangkap pola lebih luas (lebih halus), namun bisa membuat model kurang sensitif pada detail kecil dan menambah waktu train.
+   - Rekomendasi: 1–2 untuk dataset kecil/menengah.
+
+2) LBPH Neighbors (8)
+   - Banyaknya tetangga (sample points) pada lingkaran LBP.
+   - Umum: 8. Bisa 4 (lebih cepat tetapi kurang detail) atau 16 (lebih detail namun lebih berat).
+   - Rekomendasi: 8 sebagai baseline.
+
+3) Grid X (8) dan 4) Grid Y (8)
+   - Membagi citra wajah menjadi grid (kolom X dan baris Y), lalu menghitung histogram LBP per sel grid.
+   - Nilai lebih besar menangkap informasi spasial lebih rinci tetapi menambah dimensi fitur dan waktu training.
+   - Rekomendasi: 6–10 untuk dataset umum; (8,8) adalah titik awal baik.
+
+5) Face Size W (200) & 6) Face Size H (200)
+   - Ukuran normalisasi citra wajah (grayscale) sebelum ekstraksi fitur. Semua wajah di‑resize ke ukuran ini.
+   - Lebih besar menjaga detail tapi lebih berat; terlalu kecil kehilangan informasi.
+   - Rekomendasi: 160–256. Default 200×200 seimbang.
+
+7) Threshold (70)
+   - Ambang keputusan jarak LBPH. Jarak <= threshold dianggap “recognized”.
+   - Turunkan threshold jika terlalu banyak false positive (salah kenal). Naikkan jika terlalu banyak unknown (false negative).
+   - Rekomendasi awal: 60–80. Default 70.
+
+Preset Rekomendasi Cepat
+- Dataset kecil (<= 5 kelas, <= 50 gambar/kelas): Radius 1, Neighbors 8, Grid 8×8, Face 200×200, Threshold 70–80.
+- Dataset sedang (5–15 kelas, 50–150 gambar/kelas): Radius 2, Neighbors 8–16, Grid 8–10×8–10, Face 200×200, Threshold 65–75.
+- Lingkungan pencahayaan konsisten → threshold lebih ketat (60–70). Beragam pencahayaan → threshold lebih longgar (70–90).
+
+Langkah Training dengan Parameter
+1) Kumpulkan data per kelas (disarankan 20–50 gambar/kelas) dengan “Capture”, “Hold to Record”, atau “Upload”. Aktifkan “Simpan wajah saja” agar konsisten.
+2) Di panel kanan, atur parameter sesuai kebutuhan (lihat rekomendasi di atas). Slider Threshold akan memengaruhi kriteria pengenalan saat uji.
+3) Klik “Train Model”.
+   - Progress bar dan log akan menampilkan tahap: scan gambar, persiapan, proses training, dan selesai.
+   - Jika “Auto start test” dicentang, setelah train selesai kamera otomatis aktif dan test real‑time berjalan.
+4) Uji real‑time: arahkan kamera ke wajah (misal kelas “fajri”).
+   - Kotak hijau akan muncul dengan label “fajri” dan persentase confidence, misal “fajri 92%”.
+   - Jika tidak yakin, akan tampil “unknown” dengan kotak merah.
+   - Banyak wajah sekaligus akan ditandai satu‑per‑satu (multi-wajah).
+
+Cara Menafsirkan Confidence
+- Confidence adalah pemetaan sederhana dari jarak LBPH ke skala 0–100% menggunakan threshold sebagai titik 50% kira‑kira. Ini bukan probabilitas statistik, namun indikator kedekatan.
+- Jika terlalu banyak wajah “unknown”, pertimbangkan:
+  - Menambah data/variasi pose dan pencahayaan
+  - Menurunkan threshold atau memperbesar dataset
+  - Memastikan wajah memenuhi frame (crop wajah aktif)

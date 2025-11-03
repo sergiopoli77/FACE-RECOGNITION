@@ -1,0 +1,1 @@
+{"label_map": {"Sergio": 0, "audrey": 1, "briana": 2, "doddy": 3, "fajrikun": 4}, "trained_at": "2025-11-03T07:11:12.878223Z", "params": {"face_size": [200, 200], "lbph_radius": 1, "lbph_neighbors": 8, "lbph_grid_x": 8, "lbph_grid_y": 8, "threshold": 70.0}}

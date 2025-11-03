@@ -1,0 +1,142 @@
+{% extends 'base.html' %}
+
+{% block title %}Dataset Studio{% endblock %}
+
+{% block content %}
+  <div class="studio two-col">
+    <div class="left">
+      <section class="studio-controls card">
+        <div class="row">
+          <div class="col">
+            <h2 style="margin:0">Dataset Studio</h2>
+            <p class="muted">Tambahkan kelas, nyalakan kamera, lalu klik/tekan-tahan tombol di kartu kelas untuk mengumpulkan gambar. Anda juga bisa upload file.</p>
+          </div>
+          <div class="col right">
+            <form id="addClassForm" class="inline">
+              <input type="text" id="newClassName" placeholder="Nama kelas" required>
+              <button type="submit" class="primary">Tambah Kelas</button>
+            </form>
+          </div>
+        </div>
+        <div class="row gap">
+          <div class="video-wrap with-overlay">
+            <video id="video" autoplay playsinline></video>
+            <canvas id="overlay" width="640" height="480"></canvas>
+          </div>
+          <div class="controls">
+            <div class="control">
+              <label for="cameraSelect">Kamera</label>
+              <select id="cameraSelect"></select>
+            </div>
+            <div class="control">
+              <label><input type="checkbox" id="facesOnly"> Simpan wajah saja</label>
+            </div>
+            <div class="control">
+              <button id="startBtn" class="primary">Mulai Kamera</button>
+              <button id="stopBtn" disabled>Berhenti</button>
+            </div>
+            <div id="status" class="muted"></div>
+          </div>
+        </div>
+        <canvas id="canvas" width="640" height="480" style="display:none"></canvas>
+      </section>
+
+      <section>
+        <div id="classGrid" class="grid"></div>
+      </section>
+    </div>
+
+    <div class="right">
+      <section class="card">
+        <h2 style="margin-top:0">Train & Test</h2>
+        <p class="muted">Latih model pengenalan wajah dari dataset di kiri, lalu uji secara real-time. Atur parameter di bawah.</p>
+        <div class="grid grid-2">
+          <div>
+            <label>
+              <span>
+                LBPH Radius
+                <span class="muted" title="Jari-jari lingkaran untuk sampling tetangga pada perhitungan LBP. Nilai kecil (1–2) umum; lebih besar menangkap pola lebih luas namun menambah kompleksitas.">?</span>
+              </span>
+              <input id="pRadius" type="number" min="1" max="8" value="1">
+            </label>
+            <label>
+              <span>
+                LBPH Neighbors
+                <span class="muted" title="Jumlah titik sampel di sekitar lingkaran. 8 adalah default umum; lebih besar menangkap detail lebih halus tetapi menambah dimensi fitur.">?</span>
+              </span>
+              <input id="pNeighbors" type="number" min="1" max="32" value="8">
+            </label>
+            <label>
+              <span>
+                Grid X
+                <span class="muted" title="Jumlah pembagian kolom pada wajah untuk histogram per sel. Lebih besar memberi detail spasial lebih kaya namun memperbesar vektor fitur dan risiko overfit.">?</span>
+              </span>
+              <input id="pGridX" type="number" min="1" max="16" value="8">
+            </label>
+            <label>
+              <span>
+                Grid Y
+                <span class="muted" title="Jumlah pembagian baris pada wajah untuk histogram per sel. Lebih besar = lebih detail, namun lebih berat dan bisa overfit.">?</span>
+              </span>
+              <input id="pGridY" type="number" min="1" max="16" value="8">
+            </label>
+          </div>
+          <div>
+            <label>
+              <span>
+                Face Size W
+                <span class="muted" title="Lebar target setelah wajah dicrop & di-resize. Ukuran yang konsisten meningkatkan performa; lebih besar bisa lebih akurat namun lebih lambat.">?</span>
+              </span>
+              <input id="pFaceW" type="number" min="64" max="512" value="200">
+            </label>
+            <label>
+              <span>
+                Face Size H
+                <span class="muted" title="Tinggi target setelah wajah dicrop & di-resize. Sesuaikan berpasangan dengan lebar agar aspek konsisten.">?</span>
+              </span>
+              <input id="pFaceH" type="number" min="64" max="512" value="200">
+            </label>
+            <label>
+              <span>
+                Threshold <span id="thrVal">70</span>
+                <span class="muted" title="Batas maksimum jarak (distance) LBPH agar dianggap cocok. Jarak lebih kecil = lebih mirip. Turunkan untuk lebih ketat (lebih banyak 'unknown'); naikkan untuk lebih permisif.">?</span>
+              </span>
+              <input id="pThreshold" type="range" min="20" max="120" step="1" value="70">
+            </label>
+            <label title="Jika aktif, kamera akan menyala dan uji real-time dimulai otomatis setelah training selesai."><input id="autoTest" type="checkbox" checked> Auto start test setelah train</label>
+          </div>
+        </div>
+        <details class="muted" style="font-size:12px; margin:6px 0 2px 0">
+          <summary>Penjelasan train, test, dan parameter</summary>
+          <ul style="margin:6px 0 0 16px; padding:0">
+            <li><strong>Train</strong>: memindai dataset per kelas, mendeteksi wajah, mengonversi ke grayscale, me-resize ke Face Size, lalu melatih model LBPH dengan parameter di bawah dan menyimpan model + label.</li>
+            <li><strong>Test</strong>: menangkap frame kamera, mendeteksi wajah, me-resize ke Face Size, memprediksi dengan model LBPH, dan membandingkan jarak dengan <em>Threshold</em> untuk menentukan label/unknown.</li>
+            <li><strong>LBPH</strong>: Local Binary Patterns Histograms – merepresentasikan tekstur wajah sebagai histogram pola biner lokal di tiap sel grid, cepat dan cukup tahan terhadap perubahan pencahayaan.</li>
+            <li><strong>Radius</strong>: jari-jari lingkaran saat mengambil sampel tetangga pada LBP. Kecil (1–2) cukup umum; lebih besar menangkap pola lebih luas.</li>
+            <li><strong>Neighbors</strong>: jumlah titik sampel di lingkaran. 8 adalah default umum; nilai lebih besar menangkap detail lebih halus namun lebih berat.</li>
+            <li><strong>Grid X / Y</strong>: jumlah pembagian kolom/baris pada wajah untuk histogram per sel. Nilai lebih tinggi memberi detail spasial lebih kaya namun memperbesar dimensi fitur (risiko overfit).</li>
+            <li><strong>Face Size W/H</strong>: ukuran target wajah setelah crop + resize. Harus konsisten antar train dan test; lebih besar bisa membantu akurasi namun menambah beban komputasi.</li>
+            <li><strong>Threshold</strong>: ambang maksimum jarak agar dianggap cocok. Lebih rendah = lebih ketat (lebih banyak unknown), lebih tinggi = lebih permisif (risiko salah prediksi).</li>
+            <li><strong>Auto start test</strong>: mulai uji real-time otomatis setelah training selesai.</li>
+          </ul>
+        </details>
+        <div class="row" style="margin:8px 0">
+          <button id="trainBtn" class="primary">Train Model</button>
+          <div id="modelStatus" class="muted" style="margin-left:8px"></div>
+        </div>
+        <div class="progress">
+          <div class="bar" id="trainBar" style="width:0%"></div>
+        </div>
+        <div class="logs" id="trainLogs"></div>
+        <hr>
+        <div class="row" style="margin:8px 0">
+          <button id="testBtn">Start Test</button>
+          <div id="testResult" style="margin-left:8px; font-weight:600"></div>
+        </div>
+        <p class="muted" style="font-size:12px">Catatan: model LBPH sederhana; hasil dipengaruhi kualitas dataset dan pencahayaan.</p>
+      </section>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/studio.js') }}" defer></script>
+{% endblock %}

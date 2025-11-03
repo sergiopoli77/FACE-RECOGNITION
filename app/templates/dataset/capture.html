@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}Capture - {{ class_name }}{% endblock %}
+{% block content %}
+  <h2>Capture: {{ class_name }}</h2>
+  <div>
+    <label for="cameraSelect">Pilih Kamera:</label>
+    <select id="cameraSelect"></select>
+    <label style="margin-left:1rem"><input type="checkbox" id="facesOnly"> Simpan wajah saja</label>
+  </div>
+  <div style="display:flex;gap:1rem;align-items:flex-start;margin-top:1rem;flex-wrap:wrap;">
+    <video id="video" autoplay playsinline style="width:480px;height:auto;background:#000;border:1px solid #ddd"></video>
+    <canvas id="canvas" width="480" height="360" style="display:none"></canvas>
+    <div>
+      <button id="startBtn">Mulai</button>
+      <button id="stopBtn" disabled>Berhenti</button>
+      <button id="captureBtn" disabled>Ambil Gambar</button>
+      <div id="status" style="margin-top:.5rem;color:#555"></div>
+      <div id="thumbs" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem"></div>
+    </div>
+  </div>
+  <script src="{{ url_for('static', filename='js/capture.js') }}" defer></script>
+  <script>
+    window.CAPTURE_CONFIG = {
+      uploadUrl: "{{ url_for('dataset.upload_image') }}",
+      className: "{{ class_name }}"
+    };
+  </script>
+{% endblock %}
+
